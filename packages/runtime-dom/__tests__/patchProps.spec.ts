@@ -1,12 +1,17 @@
 import { patchProp } from '../src/patchProp'
 import {
+  type VNode,
+  createElementBlock,
+  createElementVNode,
   h,
   nextTick,
+  openBlock,
   ref,
   render,
   vModelCheckbox,
   withDirectives,
 } from '../src'
+import { PatchFlags } from '@vue/shared'
 
 describe('runtime-dom: props patching', () => {
   test('basic', () => {
@@ -393,5 +398,61 @@ describe('runtime-dom: props patching', () => {
     await nextTick()
 
     expect(fn).toBeCalledTimes(0)
+  })
+
+  // #10929
+  describe('force patch checked', () => {
+    const testForcePatch = async (renderInputs: (tick: number) => VNode) => {
+      const tick = ref(0)
+      const root = document.createElement('div')
+      render(h({ render: () => renderInputs(tick.value) }), root)
+      const [checkbox, radio] = root.querySelectorAll('input')
+      checkbox.click()
+      radio.click()
+      expect(checkbox.checked).toBe(false)
+      expect(radio.checked).toBe(true)
+
+      tick.value++
+      await nextTick()
+      expect(checkbox.checked).toBe(true)
+      expect(radio.checked).toBe(false)
+    }
+
+    test('full props diff', () =>
+      testForcePatch(tick =>
+        h('div', { id: tick }, [
+          h('input', { type: 'checkbox', checked: true }),
+          h('input', { type: 'radio', checked: false }),
+        ]),
+      ))
+
+    test('optimized', () =>
+      testForcePatch(
+        tick => (
+          openBlock(),
+          createElementBlock(
+            'div',
+            { id: tick },
+            [
+              createElementVNode(
+                'input',
+                { type: 'checkbox', checked: true },
+                null,
+                PatchFlags.PROPS,
+                ['checked'],
+              ),
+              createElementVNode(
+                'input',
+                { type: 'radio', checked: false },
+                null,
+                PatchFlags.PROPS,
+                ['checked'],
+              ),
+            ],
+            PatchFlags.PROPS,
+            ['id'],
+          )
+        ),
+      ))
   })
 })
